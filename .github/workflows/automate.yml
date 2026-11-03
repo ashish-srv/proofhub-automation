@@ -2,93 +2,70 @@ name: ProofHub Daily Automation
 
 on:
   schedule:
-    
-    - cron: "30 0 * * *"
+    - cron: "30 0 * * *"   # 00:30 UTC = 6:00 AM IST
   workflow_dispatch:
 
 jobs:
   run-and-upload:
     runs-on: ubuntu-latest
-    
+
     steps:
     # 1. Checkout code
     - name: Checkout repository
       uses: actions/checkout@v4
-    
+
     # 2. Setup Python
     - name: Setup Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v5
       with:
-        python-version: '3.10'  # Using 3.10 for better compatibility
-    
-    # 3. Install dependencies - FIXED VERSION
+        python-version: '3.10'
+
+    # 3. Install dependencies
     - name: Install dependencies
       run: |
-        # Clear pip cache to avoid corrupted packages
-        pip cache purge
-        
-        # Upgrade pip first
         python -m pip install --upgrade pip
-        
-        # Force clean install of numpy and pandas with compatible versions
-        pip uninstall -y numpy pandas
         pip install numpy==1.24.3 pandas==1.5.3
-        
-        # Install the rest from requirements
         pip install -r requirements.txt
-    
-    # 4. Test Google Drive Configuration
-    - name: Test Google Drive Configuration
+
+    # 4. Check the Google service account key is valid JSON (prints nothing sensitive)
+    - name: Check Google configuration
       env:
         GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
         GOOGLE_DRIVE_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
       run: |
-        echo "🧪 Testing Google Drive Configuration..."
-        echo "Folder ID: $GOOGLE_DRIVE_FOLDER_ID"
-        echo "Folder ID length: ${#GOOGLE_DRIVE_FOLDER_ID}"
-        
-        # Check JSON is valid
         python3 -c "
-        import json, os
+        import json, os, sys
+        if not os.environ.get('GOOGLE_DRIVE_FOLDER_ID'):
+            sys.exit('❌ GOOGLE_DRIVE_FOLDER_ID is empty')
         try:
-            key = os.environ.get('GOOGLE_SERVICE_ACCOUNT_KEY', '')
-            data = json.loads(key)
-            print('✅ JSON is valid')
-            print(f'   Client email: {data[\"client_email\"]}')
-            print(f'   Project ID: {data[\"project_id\"]}')
+            json.loads(os.environ.get('GOOGLE_SERVICE_ACCOUNT_KEY', ''))
+            print('✅ Service account key is valid JSON, folder ID is set')
         except Exception as e:
-            print(f'❌ JSON error: {e}')
-            print('First 100 chars:', key[:100] if key else 'EMPTY')
+            sys.exit(f'❌ GOOGLE_SERVICE_ACCOUNT_KEY is not valid JSON: {type(e).__name__}')
         "
-    
+
     # 5. Run ProofHub Automation
     - name: Run ProofHub Automation
       env:
         PROOFHUB_API_KEY: ${{ secrets.PROOFHUB_API_KEY }}
+        PROOFHUB_USER_AGENT: ${{ secrets.PROOFHUB_USER_AGENT }}
         GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
         GOOGLE_DRIVE_FOLDER_ID: ${{ secrets.GOOGLE_DRIVE_FOLDER_ID }}
       run: |
         echo "🚀 Starting ProofHub automation at $(date)"
         python proofhub_automation.py
         echo "✅ Script execution completed at $(date)"
-    
-    # 6. Upload CSV as backup (optional)
-    - name: Upload CSV as backup artifact
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: timesheet-backup-$(date +%Y%m%d)
-        path: All Projects Timesheet.csv
-        retention-days: 7
-        if-no-files-found: warn
-    
-    # 7. Final status message
+
+    # (Removed: the CSV backup artifact. On a public repo anyone could download it,
+    #  and it contains employee names, emails and client names. The CSV is in Drive.)
+
+    # 6. Final status message
     - name: Workflow status
       if: always()
       run: |
         if [ "${{ job.status }}" == "success" ]; then
           echo "🎉 Workflow completed successfully!"
-          echo "📊 Next run: Daily at 9:30 AM IST"
+          echo "📊 Next run: Daily at 6:00 AM IST"
         elif [ "${{ job.status }}" == "failure" ]; then
           echo "❌ Workflow failed!"
           echo "🔍 Check logs above for details"
