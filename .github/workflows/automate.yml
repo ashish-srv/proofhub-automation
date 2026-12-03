@@ -1,9 +1,6 @@
 name: ProofHub Daily Automation
 
 on:
-  schedule:
-    - cron: "17 5 * * *"   # 00:30 UTC = 6:00 AM IST
-      timezone: "Asia/Kolkata"
   workflow_dispatch:
 
 jobs:
